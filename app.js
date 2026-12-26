@@ -6,6 +6,9 @@ const { toBoard, toService } = require('./translate');
 
 // Just under the two minutes the frontend waits between refreshes.
 const CACHE_MS = 110 * 1000;
+// "Refresh now" sends ?fresh=1. However often it is pressed, and by however
+// many visitors, each station or train is looked up at most once a minute.
+const FRESH_CACHE_MS = 55 * 1000;
 
 // When nothing leaves within the hour, look further ahead. RTT allows windows
 // of up to 23 hours 59 minutes, and two of them reach past a public holiday.
@@ -57,7 +60,7 @@ const createApp = ({ token, baseURL }) => {
     })
   );
 
-  const answer = async (res, what, key, load) => {
+  const answer = async (req, res, what, key, load) => {
     if (!token) {
       console.error('RTT_TOKEN is not set');
       return res.status(503).json({ error: 'The train API is not set up' });
@@ -66,7 +69,7 @@ const createApp = ({ token, baseURL }) => {
       const data = await cached(key, async () => {
         const result = await load();
         return result && { ...result, fetchedAt: new Date().toISOString() };
-      });
+      }, req.query.fresh ? FRESH_CACHE_MS : CACHE_MS);
       return data
         ? res.json(data)
         : res.status(404).json({ error: `No such ${what}` });
@@ -93,7 +96,7 @@ const createApp = ({ token, baseURL }) => {
     if (!/^[A-Z]{3}$/.test(code)) {
       return res.status(400).json({ error: 'Use a three-letter station code' });
     }
-    return answer(res, 'station', `station ${code}`, () =>
+    return answer(req, res, 'station', `station ${code}`, () =>
       getBoard(code)
     );
   });
@@ -108,7 +111,7 @@ const createApp = ({ token, baseURL }) => {
     ) {
       return res.status(400).json({ error: 'Use /service/ID/YYYY/MM/DD' });
     }
-    return answer(res, 'train', `train ${identity} ${departureDate}`, async () =>
+    return answer(req, res, 'train', `train ${identity} ${departureDate}`, async () =>
       toService(await request('/gb-nr/service', { identity, departureDate }))
     );
   });

@@ -18,4 +18,6 @@ Passes UK train data from [Realtime Trains](https://www.realtimetrains.co.uk) to
 | `/service/:id/:year/:month/:day` | One train and its stops |
 | `/ping` | `Pong` |
 
+Add `?fresh=1` to ask for an answer less than a minute old.
+
 Only the live site can call these from a browser. To allow another address, change `origin` in `app.js`.

@@ -3,16 +3,17 @@
 const createCache = (maxAgeMs) => {
   const entries = new Map();
 
-  return (key, load) => {
+  // Pass a shorter `acceptAgeMs` to insist on a more recent answer.
+  return (key, load, acceptAgeMs = maxAgeMs) => {
     const now = Date.now();
     for (const [name, { expires }] of entries) {
       if (expires <= now) entries.delete(name);
     }
     const saved = entries.get(key);
-    if (saved) return saved.value;
+    if (saved && now - saved.savedAt < acceptAgeMs) return saved.value;
 
     const value = load();
-    entries.set(key, { value, expires: now + maxAgeMs });
+    entries.set(key, { value, savedAt: now, expires: now + maxAgeMs });
     // Failures are not kept, so the next request tries again.
     value.catch(() => {
       if (entries.get(key)?.value === value) entries.delete(key);

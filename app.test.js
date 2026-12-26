@@ -216,6 +216,22 @@ test('shares answers between visitors and reuses the access token', async () => 
   ]);
 });
 
+test('looks a station up at most once a minute, even for fresh requests', async (t) => {
+  const url = await start('long');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const lookups = () => calls.filter((call) => call.startsWith('/gb-nr')).length;
+  const open = async (query = '') => (await fetch(`${url}/search/EUS${query}`)).json();
+  await open();
+  await open('?fresh=1');
+  assert.equal(lookups(), 1);
+  t.mock.timers.tick(60 * 1000);
+  await open();
+  assert.equal(lookups(), 1);
+  await Promise.all([open('?fresh=1'), open('?fresh=1')]);
+  await open('?fresh=1');
+  assert.equal(lookups(), 2);
+});
+
 test('gets a new access token if the old one is withdrawn', async () => {
   mode = 'withdrawn';
   assert.equal((await fetch(`${await start('refresh')}/search/EUS`)).status, 200);
