@@ -18,6 +18,21 @@ const toUkTime = (value) => {
     : ukTime.format(date).replace(':', '');
 };
 
+const ukDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/London',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+// The date in the UK. Times sent without a zone are already local.
+const toUkDate = (value) => {
+  if (!value) return undefined;
+  if (!/(Z|[+-]\d{2}:?\d{2})$/.test(value)) return value.slice(0, 10);
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : ukDate.format(date);
+};
+
 const getRealtime = (times) =>
   times?.realtimeActual || times?.realtimeForecast || times?.realtimeEstimate;
 
@@ -99,6 +114,9 @@ const toBoardEntry = (service) => {
     ...toSchedule(scheduleMetadata),
     locationDetail: {
       ...toStop(temporal, locationMetadata),
+      departureDate: toUkDate(
+        temporal.departure.scheduleAdvertised || getRealtime(temporal.departure)
+      ),
       origin: toPlaces(service.origin),
       destination: toPlaces(service.destination),
     },

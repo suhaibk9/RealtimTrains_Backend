@@ -101,6 +101,7 @@ const SERVICE = {
 let calls;
 let mode;
 let issued;
+let laterCalls;
 const rtt = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const bearer = req.headers.authorization;
@@ -121,6 +122,22 @@ const rtt = http.createServer((req, res) => {
   if (!valid.includes(bearer)) return send(401, { error: 'no' });
   if (mode === 'busy') return send(429, { error: 'slow down' }, { 'retry-after': '30' });
   if (mode === 'empty') return send(204);
+  if (mode === 'later') {
+    const ahead = url.searchParams.get('timeFrom');
+    laterCalls += ahead ? 1 : 0;
+    return laterCalls === 2 && ahead
+      ? send(200, {
+          services: [
+            train('TOMORROW', {
+              departure: { scheduleAdvertised: '2026-12-27T07:30:00Z' },
+            }),
+          ],
+        })
+      : send(204);
+  }
+  if (mode === 'nolookahead') {
+    return url.searchParams.get('timeFrom') ? send(403, {}) : send(204);
+  }
   if (url.pathname === '/gb-nr/location') return send(200, BOARD);
   if (url.searchParams.get('identity') === 'LATE') return send(200, SERVICE);
   return send(404, {});
@@ -141,6 +158,7 @@ beforeEach(() => {
   calls = [];
   mode = '';
   issued = 0;
+  laterCalls = 0;
 });
 after(() => servers.forEach((server) => { server.closeAllConnections(); server.close(); }));
 
@@ -223,6 +241,23 @@ test('handles empty stations, limits, unknown trains and bad input', async () =>
 test('says so when the token is missing or wrong', async () => {
   assert.equal((await fetch(`${await start(undefined)}/search/EUS`)).status, 503);
   assert.equal((await fetch(`${await start('wrong')}/search/EUS`)).status, 502);
+});
+
+test('looks ahead when nothing leaves within the hour', async () => {
+  mode = 'later';
+  const board = await (await fetch(`${await start('long')}/search/WAT`)).json();
+  assert.equal(board.later, true);
+  assert.equal(board.services[0].serviceUid, 'TOMORROW');
+  assert.equal(board.services[0].locationDetail.departureDate, '2026-12-27');
+  // The token, the next hour, then two windows further ahead.
+  assert.equal(calls.length, 4);
+});
+
+test('still answers if looking ahead is not allowed', async () => {
+  mode = 'nolookahead';
+  const response = await fetch(`${await start('long')}/search/WAT`);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).services, []);
 });
 
 test('copes with missing fields', () => {

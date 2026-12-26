@@ -14,7 +14,7 @@ Passes UK train data from [Realtime Trains](https://www.realtimetrains.co.uk) to
 
 | Route | Returns |
 |---|---|
-| `/search/:station` | Departures in the next hour, e.g. `/search/EUS` |
+| `/search/:station` | Departures in the next hour, e.g. `/search/EUS`. If there are none, the next ones within two days, with `later: true` |
 | `/service/:id/:year/:month/:day` | One train and its stops |
 | `/ping` | `Pong` |
 

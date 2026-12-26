@@ -7,10 +7,49 @@ const { toBoard, toService } = require('./translate');
 // Just under the two minutes the frontend waits between refreshes.
 const CACHE_MS = 110 * 1000;
 
+// When nothing leaves within the hour, look further ahead. RTT allows windows
+// of up to 23 hours 59 minutes, and two of them reach past a public holiday.
+const HOUR_MS = 60 * 60 * 1000;
+const WINDOW_MINUTES = 23 * 60 + 59;
+const WINDOWS = 2;
+const MAX_LATER = 20;
+const LATER_CACHE_MS = 15 * 60 * 1000;
+
 const createApp = ({ token, baseURL }) => {
   const app = express();
   const request = createClient({ token, baseURL });
   const cached = createCache(CACHE_MS);
+  const cachedLater = createCache(LATER_CACHE_MS);
+
+  const findLater = async (code) => {
+    let from = Date.now() + HOUR_MS;
+    for (let i = 0; i < WINDOWS; i += 1) {
+      const { services } = toBoard(
+        await request('/gb-nr/location', {
+          code,
+          timeFrom: new Date(from).toISOString(),
+          timeWindow: WINDOW_MINUTES,
+        })
+      );
+      if (services.length > 0) return services.slice(0, MAX_LATER);
+      from += WINDOW_MINUTES * 60 * 1000;
+    }
+    return [];
+  };
+
+  const getBoard = async (code) => {
+    const board = toBoard(await request('/gb-nr/location', { code }));
+    if (board.services.length > 0) return board;
+    try {
+      const services = await cachedLater(code, () => findLater(code));
+      return { ...board, services, later: services.length > 0 };
+    } catch (error) {
+      // The empty board is still correct, so do not fail the request.
+      const reason = error.response?.status || error.message;
+      console.error(`Could not look ahead for ${code}: ${reason}`);
+      return board;
+    }
+  };
 
   app.use(
     cors({
@@ -54,8 +93,8 @@ const createApp = ({ token, baseURL }) => {
     if (!/^[A-Z]{3}$/.test(code)) {
       return res.status(400).json({ error: 'Use a three-letter station code' });
     }
-    return answer(res, 'station', `station ${code}`, async () =>
-      toBoard(await request('/gb-nr/location', { code }))
+    return answer(res, 'station', `station ${code}`, () =>
+      getBoard(code)
     );
   });
 
